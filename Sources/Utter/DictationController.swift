@@ -56,10 +56,23 @@ final class DictationController: ObservableObject {
             Task { await self.prepare(id) }
         }.store(in: &subscriptions)
 
-        transcriber.contextualStrings = vocabulary.vocabulary.terms
+        transcriber.contextualStrings = vocabulary.vocabulary.recognizerHints
         vocabulary.$vocabulary.sink { [weak self] vocabulary in
-            self?.transcriber.contextualStrings = vocabulary.terms
+            self?.transcriber.contextualStrings = vocabulary.recognizerHints
         }.store(in: &subscriptions)
+        // Only DictationTranscriber uses vocabulary hints: switch recognizer when the
+        // vocabulary goes from empty to not (or back).
+        vocabulary.$vocabulary.dropFirst()
+            .map { !$0.recognizerHints.isEmpty }
+            .removeDuplicates()
+            .debounce(for: .seconds(1), scheduler: RunLoop.main)
+            .sink { [weak self] hasVocabulary in
+                guard let self, let id = self.activeLanguage, self.phase == .ready,
+                    hasVocabulary != self.transcriber.preparedWithVocabulary
+                else { return }
+                Task { await self.prepare(id) }
+            }
+            .store(in: &subscriptions)
         // The vocabulary is part of the cleanup instructions the local model keeps cached.
         vocabulary.$vocabulary.dropFirst()
             .debounce(for: .seconds(1), scheduler: RunLoop.main)

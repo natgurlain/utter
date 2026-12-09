@@ -24,15 +24,16 @@ private struct VocabularyTab: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Names and jargon Utter should get right. Recognition is nudged toward these terms, known mishearings are replaced, and the cleanup model is told how to spell them.")
+            Text("Names and jargon Utter should get right. Recognition is nudged toward these terms, known mishearings are replaced, and the cleanup model is told how to spell them. When a mishearing is a real word (\"other\" for Utter), put it under Only in context: it's replaced only near words like app, repo or project, and the cleanup model decides the rest.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack {
                 Text("Write it as").frame(width: 170, alignment: .leading)
-                Text("Often heard as (comma-separated, optional)")
-                Spacer()
+                Text("Often heard as (always fixed)").frame(maxWidth: .infinity, alignment: .leading)
+                Text("Only in context (real words)").frame(maxWidth: .infinity, alignment: .leading)
+                Spacer().frame(width: 20)
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
@@ -76,6 +77,15 @@ private struct VocabularyRow: View {
         )
     }
 
+    private var soundsLikeInContext: Binding<String> {
+        Binding(
+            get: { entry.soundsLikeInContext.joined(separator: ", ") },
+            set: {
+                entry.soundsLikeInContext = $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            }
+        )
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             TextField("e.g. Leitro", text: $entry.term)
@@ -83,6 +93,9 @@ private struct VocabularyRow: View {
                 .frame(width: 160)
             TextField("e.g. light row, lei tro", text: soundsLike)
                 .textFieldStyle(.roundedBorder)
+            TextField("e.g. other, utter", text: soundsLikeInContext)
+                .textFieldStyle(.roundedBorder)
+                .help("Real words the recognizer writes instead. Fixed only when the words around them show the name is meant.")
             Button(role: .destructive, action: onDelete) {
                 Image(systemName: "minus.circle")
             }

@@ -27,9 +27,11 @@ enum TranscriberError: LocalizedError {
 /// on-device speech analyzer. Audio is never written to disk; buffers are
 /// dropped as soon as the analyzer has consumed them.
 ///
-/// Uses `SpeechTranscriber` (the newer long-form model) where the language
-/// supports it, and `DictationTranscriber` (more languages, e.g. Polish)
-/// otherwise.
+/// Uses `DictationTranscriber` when you have a personal vocabulary, because
+/// Apple documents vocabulary hints only for it (`AnalysisContext.contextualStrings`).
+/// Otherwise uses `SpeechTranscriber` (the newer long-form model) where the
+/// language supports it, and `DictationTranscriber` (more languages, e.g.
+/// Polish) elsewhere. See `RecognizerChoice`.
 @MainActor
 final class Transcriber {
     private enum Engine {
@@ -43,7 +45,10 @@ final class Transcriber {
     var onFinal: ((String) -> Void)?
     var onLevel: ((Float) -> Void)?
     /// Names and terms from your vocabulary, passed to the recognizer as hints.
+    /// Set before `prepare`: whether there are any decides the recognizer.
     var contextualStrings: [String] = []
+    /// Whether the last `prepare` chose the recognizer for a vocabulary.
+    private(set) var preparedWithVocabulary = false
 
     private(set) var locale: Locale?
     private var engine: Engine = .dictation
@@ -67,14 +72,18 @@ final class Transcriber {
     /// code). Returns the identifier actually used.
     func prepare(localeID: String) async throws -> String {
         let speechIDs = Set(await SpeechTranscriber.supportedLocales.map { $0.identifier(.bcp47) })
-        let allIDs = await Self.allSupportedIDs()
+        let dictationIDs = Set(await DictationTranscriber.supportedLocales.map { $0.identifier(.bcp47) })
+        let allIDs = speechIDs.union(dictationIDs)
         guard
             let resolved = LocaleResolver.resolve(
                 localeID, supported: allIDs, preferredRegion: Locale.current.region?.identifier)
         else { throw TranscriberError.unsupportedLocale(localeID) }
 
         let locale = Locale(identifier: resolved)
-        let engine: Engine = speechIDs.contains(resolved) ? .speech : .dictation
+        let hasVocabulary = !contextualStrings.isEmpty
+        let choice = RecognizerChoice.choose(
+            localeID: resolved, speechLocales: speechIDs, dictationLocales: dictationIDs, hasVocabulary: hasVocabulary)
+        let engine: Engine = choice == .speech ? .speech : .dictation
         let module = Self.makeModule(engine, locale: locale)
 
         if let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
@@ -86,6 +95,7 @@ final class Transcriber {
         self.locale = locale
         self.engine = engine
         self.analyzerFormat = format
+        self.preparedWithVocabulary = hasVocabulary
         return resolved
     }
 
@@ -195,7 +205,7 @@ final class Transcriber {
     ) async throws {
         if !hints.isEmpty {
             let context = AnalysisContext()
-            context.contextualStrings[.general] = hints
+            context.contextualStrings[.general] = Array(hints.prefix(Vocabulary.maxRecognizerHints))
             do {
                 try await analyzer.setContext(context)
             } catch {
