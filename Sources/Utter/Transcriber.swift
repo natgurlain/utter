@@ -49,6 +49,11 @@ final class Transcriber {
     var contextualStrings: [String] = []
     /// Whether the last `prepare` chose the recognizer for a vocabulary.
     private(set) var preparedWithVocabulary = false
+    /// When set, dictation runs through Whisper instead of Apple's recognizer.
+    /// Apple's stays prepared as the fallback.
+    var whisper: WhisperTranscriber?
+    /// The Whisper session in progress, if the current dictation uses it.
+    private var activeWhisper: WhisperTranscriber?
 
     private(set) var locale: Locale?
     private var engine: Engine = .dictation
@@ -101,6 +106,14 @@ final class Transcriber {
 
     /// Starts capturing immediately; the analyzer catches up from the buffered stream.
     func start() throws {
+        if let whisper {
+            whisper.onPartial = onPartial
+            whisper.onFinal = onFinal
+            whisper.onLevel = onLevel
+            try whisper.start()
+            activeWhisper = whisper
+            return
+        }
         guard let locale, let analyzerFormat else { throw TranscriberError.notPrepared }
 
         let inputNode = audioEngine.inputNode
@@ -147,6 +160,10 @@ final class Transcriber {
 
     /// Stops recording and returns the final transcript.
     func stop() async throws -> String {
+        if let whisper = activeWhisper {
+            activeWhisper = nil
+            return try await whisper.stop()
+        }
         stopAudio()
         input?.finish()
         defer { reset() }
@@ -156,6 +173,11 @@ final class Transcriber {
     }
 
     func cancel() async {
+        if let whisper = activeWhisper {
+            activeWhisper = nil
+            await whisper.cancel()
+            return
+        }
         stopAudio()
         input?.finish()
         await analyzer?.cancelAndFinishNow()
@@ -166,6 +188,7 @@ final class Transcriber {
     /// Debug path: runs an audio file through the same conversion and
     /// recognition pipeline as the microphone. Used by `Utter --transcribe`.
     func transcribe(file url: URL) async throws -> String {
+        if let whisper { return try await whisper.transcribe(file: url) }
         guard let locale, let analyzerFormat else { throw TranscriberError.notPrepared }
         let file = try AVAudioFile(forReading: url)
         guard let converter = AVAudioConverter(from: file.processingFormat, to: analyzerFormat) else {
