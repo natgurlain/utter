@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import UtterCore
 
 /// The modifier key you hold to talk. Left and right keys are told apart
 /// with device-specific flag bits, so the left ⌘/⌥ keep working as usual.
@@ -75,6 +76,12 @@ final class Settings: ObservableObject {
         didSet { defaults.set(localModelName, forKey: Keys.localModelName) }
     }
 
+    /// Speech recognition engine. Whisper is used once its model is installed and
+    /// loaded; until then (or if it fails) Apple's recognizer is.
+    @Published var speechEngine: SpeechEngineChoice {
+        didSet { defaults.set(speechEngine.rawValue, forKey: Keys.speechEngine) }
+    }
+
     private enum Keys {
         static let triggerKey = "triggerKey"
         static let localeID = "localeID"
@@ -83,6 +90,7 @@ final class Settings: ObservableObject {
         static let cleanupEnabled = "cleanupEnabled"
         static let preferAppleModel = "preferAppleModel"
         static let localModelName = "localModelName"
+        static let speechEngine = "speechEngine"
     }
 
     private init() {
@@ -93,5 +101,6 @@ final class Settings: ObservableObject {
         cleanupEnabled = defaults.object(forKey: Keys.cleanupEnabled) as? Bool ?? true
         preferAppleModel = defaults.object(forKey: Keys.preferAppleModel) as? Bool ?? true
         localModelName = defaults.string(forKey: Keys.localModelName) ?? ""
+        speechEngine = SpeechEngineChoice(rawValue: defaults.string(forKey: Keys.speechEngine) ?? "") ?? .whisper
     }
 }

@@ -113,6 +113,7 @@ Requires **macOS 26 Tahoe** or later and **Xcode 26** (Swift 6.2) with the **Met
 git clone https://github.com/natgurlain/utter.git
 cd utter
 xcodebuild -downloadComponent MetalToolchain   # once; MLX needs it to compile its GPU shaders
+scripts/download-whisper.sh                    # Whisper speech model (~1.6 GB, once)
 scripts/install.sh
 scripts/download-model.sh                      # optional: local cleanup model for e.g. Polish
 ```
@@ -132,6 +133,28 @@ seconds; if it doesn't, choose **Already Granted? Relaunch Utter** from the menu
 
 The first time you use a language, macOS downloads its speech model once (about a minute).
 
+## Speech engines
+
+Pick one in the menu under **Speech Engine**:
+
+| Engine | What it is |
+| --- | --- |
+| **Whisper large-v3-turbo** (default) | OpenAI's open Whisper model, run on the Neural Engine with [WhisperKit](https://github.com/argmaxinc/WhisperKit). Strong with accents. Your vocabulary is given to it as a glossary prompt, so names come out spelled your way. |
+| **Apple** | Apple's on-device `SpeechAnalyzer`. No download, and the fallback whenever Whisper isn't installed or still loading. |
+
+`scripts/download-whisper.sh` puts the model in `~/Library/Application Support/Utter/Whisper/`. The first load after
+installing compiles it for your Mac, which can take a minute; Utter uses Apple's engine meanwhile and the menu says so.
+
+Whisper transcribes a phrase at a time: Utter cuts the audio at pauses, so text appears in chunks while you talk.
+Silence is never sent to the model, and lines Whisper is known to invent on silence ("Thanks for watching!") are
+dropped. Your vocabulary's replacement rules apply on top of either engine.
+
+Compare both engines on your own voice:
+
+```bash
+scripts/compare-engines.sh ~/Desktop/clips      # a folder of .wav/.m4a recordings
+```
+
 ## Privacy
 
 | | |
@@ -139,7 +162,7 @@ The first time you use a language, macOS downloads its speech model once (about 
 | 🎙️ **Audio** | Captured into memory, streamed to Apple's on-device `SpeechAnalyzer`, released as soon as it's processed. Never written to disk. |
 | 📝 **Transcripts** | Typed into the app you're using, then forgotten. No history, no logs. |
 | ✨ **Cleanup** | Runs on this Mac: Apple Intelligence's on-device model or a local open model. Nothing goes to a server. |
-| 🌐 **Network** | None. Speech models are installed by macOS itself; the optional local model is downloaded once by `scripts/download-model.sh`, never by the app. |
+| 🌐 **Network** | None. Apple's speech models are installed by macOS itself; the Whisper model and the optional cleanup model are downloaded once by `scripts/download-whisper.sh` and `scripts/download-model.sh`, never by the app. |
 | 📖 **Vocabulary** | A JSON file in your Library folder. Yours to read, edit and back up. |
 | 📋 **Clipboard** | Text is pasted through the clipboard, marked *transient* so clipboard managers ignore it, and your previous clipboard is restored. |
 | 🔒 **Entitlements** | Hardened runtime with microphone input only. |
@@ -220,6 +243,8 @@ swift test                    # unit tests: gesture, transcript, language, vocab
 scripts/build-app.sh debug    # build build/Utter.app (xcodebuild) without installing
 scripts/install.sh            # build, install to ~/Applications and launch
 scripts/download-model.sh     # fetch the local cleanup model once
+scripts/download-whisper.sh   # fetch the Whisper speech model once
+scripts/compare-engines.sh <dir>  # Whisper vs Apple on a folder of recordings
 scripts/make-icon.sh          # regenerate the app icon
 ```
 
@@ -228,6 +253,7 @@ Test the pipeline without a microphone (raw transcript on stderr, final text on 
 ```bash
 say -o /tmp/hello.aiff "Hello, this is a dictation test."
 build/Utter.app/Contents/MacOS/Utter --transcribe /tmp/hello.aiff --locale en-US
+build/Utter.app/Contents/MacOS/Utter --transcribe /tmp/hello.aiff --asr apple --engine none
 build/Utter.app/Contents/MacOS/Utter --clean "no więc jutro eee wdrażamy leitro" --locale pl-PL --engine local
 ```
 
@@ -250,7 +276,7 @@ scripts/             build, install, model download and icon scripts
 ```text
 Right ⌘ held ──▶ HotkeyMonitor ──▶ TriggerGesture ──▶ DictationController
                                                          │
-   AVAudioEngine (memory) ──▶ SpeechAnalyzer (+ vocabulary hints) ──▶ live text in the capsule
+   AVAudioEngine (memory) ──▶ Whisper (glossary prompt, per phrase) or SpeechAnalyzer (hints) ──▶ live text
                                                          │ on release
                          Vocabulary fixes ──▶ cleanup model (Apple / MLX) ──▶ CleanupGuard
                                                          │
@@ -267,7 +293,8 @@ Right ⌘ held ──▶ HotkeyMonitor ──▶ TriggerGesture ──▶ Dictat
 - [ ] Faster local cleanup (reuse the cached instructions between dictations)
 - [ ] Voice commands: "make this an email", "shorter"
 - [ ] Per-app formatting
-- [ ] Optional WhisperKit / Parakeet engines
+- [x] Whisper engine (WhisperKit, on-device)
+- [ ] Parakeet engine
 - [ ] Signed and notarized release download
 
 ## License

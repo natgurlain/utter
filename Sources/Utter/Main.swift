@@ -6,11 +6,15 @@ import UtterCore
 /// Headless modes for testing without a microphone (they use your saved
 /// vocabulary unless `--vocabulary <file.json>` is given):
 ///
-///     Utter --transcribe <audio-file> [--locale pl-PL] [--engine auto|apple|local|none] [--vocabulary <file>]
+///     Utter --transcribe <audio-file> [--asr whisper|apple] [--locale pl-PL] [--engine auto|apple|local|none] [--vocabulary <file>]
 ///     Utter --clean "<text>"          [--locale pl-PL] [--engine auto|apple|local|none] [--vocabulary <file>]
 ///
 /// Add `--live` to simulate dictating at speaking pace: sentences arrive one by
 /// one and are tidied while "speaking"; the time reported is the wait after release.
+///
+/// `--asr` picks the speech engine for `--transcribe` (default: your setting,
+/// Apple if Whisper isn't installed). `--engine none` skips cleanup, which is
+/// what scripts/compare-engines.sh uses to compare the engines' raw output.
 ///
 /// The raw transcript goes to stderr, the final text to stdout.
 @main
@@ -35,6 +39,22 @@ enum Main {
             let resolved = try await transcriber.prepare(localeID: localeID)
             let locale = Locale(identifier: resolved)
 
+            let asr = value(after: "--asr", in: arguments).flatMap(SpeechEngineChoice.init(rawValue:))
+                ?? Settings.shared.speechEngine
+            if audio != nil, asr == .whisper {
+                guard let url = WhisperModels.installed().first else {
+                    log("Whisper isn't installed: run scripts/download-whisper.sh")
+                    exit(1)
+                }
+                let loadStart = Date()
+                let whisper = WhisperTranscriber(runner: try await WhisperRunner(modelURL: url))
+                whisper.language = DictationController.whisperLanguage(resolved)
+                whisper.prompt = WhisperPrompt.text(for: vocabulary)
+                transcriber.whisper = whisper
+                log(String(format: "whisper:  %@ (loaded in %.2fs)", url.lastPathComponent, Date().timeIntervalSince(loadStart)))
+            }
+            let asrStart = Date()
+
             let raw: String
             if let audio {
                 raw = try await transcriber.transcribe(file: URL(fileURLWithPath: audio))
@@ -42,6 +62,7 @@ enum Main {
                 raw = text ?? ""
             }
             log("language: \(resolved)")
+            log(String(format: "asr:      %@ in %.2fs", transcriber.whisper == nil ? "apple" : "whisper", Date().timeIntervalSince(asrStart)))
             log("raw:      \(raw)")
 
             let engine = pickEngine(engineName, locale: locale)

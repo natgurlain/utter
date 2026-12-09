@@ -1,4 +1,5 @@
 import SwiftUI
+import UtterCore
 
 struct UtterApp: App {
     @StateObject private var controller = DictationController()
@@ -54,6 +55,13 @@ private struct MenuContent: View {
             }
         }
         .disabled(controller.isBusy)
+
+        Picker("Speech Engine", selection: $settings.speechEngine) {
+            Text("Whisper large-v3-turbo (on-device)").tag(SpeechEngineChoice.whisper)
+            Text("Apple").tag(SpeechEngineChoice.apple)
+        }
+        .disabled(controller.isBusy)
+        Text(controller.speechEngineStatus)
 
         Picker("Hold to Talk", selection: $settings.triggerKey) {
             ForEach(TriggerKey.allCases) { key in

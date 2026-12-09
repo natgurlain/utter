@@ -17,6 +17,8 @@ final class DictationController: ObservableObject {
     @Published private(set) var languages: [LanguageOption] = []
     @Published private(set) var activeLanguage: String?
     @Published private(set) var installedModels: [URL] = []
+    /// What the speech engine is doing, e.g. "Whisper · large-v3-turbo" or why Apple's is used.
+    @Published private(set) var speechEngineStatus = ""
 
     let settings = Settings.shared
     let permissions = Permissions()
@@ -32,6 +34,8 @@ final class DictationController: ObservableObject {
     private var volatileText = ""
     private var accessibilityPoll: Timer?
     private var subscriptions = Set<AnyCancellable>()
+    private var whisperRunner: WhisperRunner?
+    private var whisperLoading: URL?
 
     /// Don't flash the indicator for a trigger key used in a quick shortcut.
     private static let indicatorDelay: Duration = .milliseconds(180)
@@ -59,6 +63,10 @@ final class DictationController: ObservableObject {
         transcriber.contextualStrings = vocabulary.vocabulary.recognizerHints
         vocabulary.$vocabulary.sink { [weak self] vocabulary in
             self?.transcriber.contextualStrings = vocabulary.recognizerHints
+            self?.transcriber.whisper?.prompt = WhisperPrompt.text(for: vocabulary)
+        }.store(in: &subscriptions)
+        settings.$speechEngine.dropFirst().removeDuplicates().sink { [weak self] engine in
+            self?.loadWhisper(engine)
         }.store(in: &subscriptions)
         // Only DictationTranscriber uses vocabulary hints: switch recognizer when the
         // vocabulary goes from empty to not (or back).
@@ -167,6 +175,57 @@ final class DictationController: ObservableObject {
         }
     }
 
+    // MARK: - Speech engine
+
+    /// Whisper is the default: load it in the background (the first load compiles
+    /// the model for this Mac and can take a minute). Apple's recognizer is used
+    /// until it's ready, and whenever it isn't installed or fails.
+    func loadWhisper(_ engine: SpeechEngineChoice) {
+        guard engine == .whisper else {
+            transcriber.whisper = nil
+            whisperRunner = nil
+            speechEngineStatus = "Apple speech recognition"
+            return
+        }
+        guard let url = WhisperModels.installed().first else {
+            transcriber.whisper = nil
+            speechEngineStatus = "Whisper not installed (scripts/download-whisper.sh) · using Apple"
+            return
+        }
+        if let runner = whisperRunner, runner.modelURL == url {
+            attachWhisper(runner)
+            return
+        }
+        guard whisperLoading != url else { return }
+        whisperLoading = url
+        speechEngineStatus = "Loading Whisper… · using Apple meanwhile"
+        Task {
+            defer { whisperLoading = nil }
+            do {
+                let runner = try await WhisperRunner(modelURL: url)
+                whisperRunner = runner
+                guard settings.speechEngine == .whisper else { return }
+                attachWhisper(runner)
+            } catch {
+                NSLog("Utter: couldn't load Whisper: \(error.localizedDescription)")
+                speechEngineStatus = "Whisper failed to load · using Apple"
+            }
+        }
+    }
+
+    private func attachWhisper(_ runner: WhisperRunner) {
+        let whisper = WhisperTranscriber(runner: runner)
+        whisper.prompt = WhisperPrompt.text(for: vocabulary.vocabulary)
+        whisper.language = activeLanguage.flatMap(Self.whisperLanguage)
+        transcriber.whisper = whisper
+        speechEngineStatus = "Whisper · \(runner.modelURL.lastPathComponent)"
+    }
+
+    /// "en-US" → "en": Whisper takes the language alone.
+    nonisolated static func whisperLanguage(_ localeID: String) -> String? {
+        Locale(identifier: localeID).language.languageCode?.identifier
+    }
+
     // MARK: - Setup
 
     private func bootstrap() async {
@@ -188,7 +247,9 @@ final class DictationController: ObservableObject {
             activeLanguage = resolved
             if settings.localeID != resolved { settings.localeID = resolved }
             phase = .ready
+            transcriber.whisper?.language = Self.whisperLanguage(resolved)
             warmUpCleanup()
+            loadWhisper(settings.speechEngine)
         } catch {
             phase = .failed(error.localizedDescription)
         }
