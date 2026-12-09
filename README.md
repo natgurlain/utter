@@ -29,7 +29,7 @@ Nothing is recorded, stored or sent anywhere.
   speak, then it's gone. Utter never connects to the network.
 - **Clean text, not a raw transcript.** An on-device language model adds punctuation and capitals and removes the
   "um"s and "eee"s, including in Polish.
-- **Knows your words.** A personal vocabulary makes sure names and jargon come out right, every time.
+- **Knows your words.** A personal vocabulary fixes names and jargon the recognizer gets wrong, even when the mistake is a real word.
 - **Out of your way.** A menu bar icon and a small capsule that appears while you talk. No windows, no Dock icon.
 - **Speaks your language.** About 55 languages, including English, Polish, German, French, Spanish, Ukrainian and
   Japanese.
@@ -51,18 +51,33 @@ bar menu. Vocabulary and cleanup live in **Vocabulary & Cleanup Settings…** (�
 
 Add the names, products and jargon you dictate often:
 
-| Write it as | Often heard as |
-| --- | --- |
-| `Leitro` | `light row, lethro` |
-| `FSRS` | `f s r s` |
-| `kubectl` | `cube control` |
+| Write it as | Often heard as | Only in context |
+| --- | --- | --- |
+| `Leitro` | `light row, lethro` | |
+| `FSRS` | `f s r s` | |
+| `kubectl` | `cube control` | |
+| `Utter` | | `other, utter` |
 
-Utter uses each entry three ways:
+Utter uses each entry four ways:
 
 1. **Fixes known mishearings.** Anything in *Often heard as* is replaced with the right spelling (whole words, any
-   capitalisation). Terms with capitals are also re-capitalised (`leitro` → `Leitro`).
-2. **Tells the cleanup model** to spell these terms exactly as written.
-3. **Hints the speech recognizer** toward these terms.
+   capitalisation, spaces and hyphens alike: `deep sick` also fixes "deep-sick"). Terms with capitals are also
+   re-capitalised (`leitro` → `Leitro`).
+2. **Fixes real-word mishearings only in context.** Some mishearings are ordinary words: "other" for *Utter*, "kill"
+   for *Keel*. Put those under *Only in context*. They're replaced only when the next word is *app*, *repo*, *repository*,
+   *codebase* or *project* ("open the other app" → "open the Utter app"), or when one of the entry's own
+   `context` words is within four words. "The other one" stays as it is. If the term itself is an ordinary word, list it
+   in lowercase there too (`utter`), so "utter nonsense" isn't capitalised.
+3. **Tells the cleanup model** how to spell these terms, and which mishearings to look out for, so it can fix the
+   ambiguous ones from the meaning of the sentence.
+4. **Hints the speech recognizer** toward these terms. Apple documents these hints only for `DictationTranscriber`, so
+   once you have a vocabulary Utter uses it instead of the newer `SpeechTranscriber`.
+
+Context words go in the JSON file (`"context": ["dictation", "vocabulary"]`), for example:
+
+```json
+{ "term": "Utter", "soundsLike": [], "soundsLikeInContext": ["other", "utter"], "context": ["dictation"] }
+```
 
 The list is a plain JSON file at `~/Library/Application Support/Utter/vocabulary.json`: easy to read, back up or edit.
 

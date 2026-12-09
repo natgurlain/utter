@@ -228,7 +228,10 @@ enum PostProcessor {
                     return try await LocalCleanup.shared.clean(corrected, instructions: instructions, model: url)
                 }
             }
-            guard let accepted = CleanupGuard.accept(original: corrected, cleaned: output) else {
+            guard
+                let accepted = CleanupGuard.accept(
+                    original: corrected, cleaned: output, allowedWords: vocabulary.termWords)
+            else {
                 NSLog("Utter: cleanup output rejected, using the raw transcript")
                 return Result(text: corrected, cleanedBy: nil)
             }
@@ -241,7 +244,7 @@ enum PostProcessor {
 
     static func instructions(locale: Locale, vocabulary: Vocabulary) -> String {
         let languageName = Locale(identifier: "en").localizedString(forIdentifier: locale.identifier) ?? locale.identifier
-        return CleanupPrompt.instructions(languageName: languageName, terms: vocabulary.terms)
+        return CleanupPrompt.instructions(languageName: languageName, vocabulary: vocabulary)
     }
 
     private struct TimedOut: Error {}

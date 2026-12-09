@@ -31,7 +31,7 @@ enum Main {
 
         do {
             let transcriber = Transcriber()
-            transcriber.contextualStrings = vocabulary.terms
+            transcriber.contextualStrings = vocabulary.recognizerHints
             let resolved = try await transcriber.prepare(localeID: localeID)
             let locale = Locale(identifier: resolved)
 
