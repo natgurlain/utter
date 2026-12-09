@@ -105,6 +105,14 @@ import Testing
         #expect(HallucinationFilter.filter("Thank you.", voicedSeconds: 0.3, prompt: nil) == nil)
         #expect(HallucinationFilter.filter("Thank you.", voicedSeconds: 1.4, prompt: nil) == "Thank you.")
         #expect(HallucinationFilter.filter("you", voicedSeconds: 0.2, prompt: nil) == nil)
+        // Whisper itself says there was no speech.
+        #expect(HallucinationFilter.filter("Thank you.", voicedSeconds: 1.4, noSpeechProbability: 0.8, prompt: nil) == nil)
+    }
+
+    @Test func keepsShortRealReplies() {
+        #expect(HallucinationFilter.filter("Thank you.", voicedSeconds: 0.6, prompt: nil) == "Thank you.")
+        #expect(HallucinationFilter.filter("OK", voicedSeconds: 0.5, noSpeechProbability: 0.1, prompt: nil) == "OK")
+        #expect(HallucinationFilter.filter("Bye!", voicedSeconds: 0.45, prompt: nil) == "Bye!")
     }
 
     @Test func keepsRealSentences() {
