@@ -43,6 +43,13 @@ enum WhisperModels {
     }
 }
 
+/// What Whisper heard in one phrase.
+struct WhisperOutput: Sendable {
+    var text: String
+    /// Highest "no speech" probability among the result's segments.
+    var noSpeechProbability: Double
+}
+
 /// Owns the WhisperKit pipeline. One transcription at a time.
 actor WhisperRunner {
     let modelURL: URL
@@ -69,7 +76,7 @@ actor WhisperRunner {
     /// - Parameters:
     ///   - language: Whisper language code ("en", "pl"); nil to detect.
     ///   - prompt: text Whisper treats as what was said before: your vocabulary.
-    func transcribe(_ samples: [Float], language: String?, prompt: String?) async throws -> String {
+    func transcribe(_ samples: [Float], language: String?, prompt: String?) async throws -> WhisperOutput {
         var options = DecodingOptions()
         options.task = .transcribe
         options.language = language
@@ -85,9 +92,11 @@ actor WhisperRunner {
             options.promptTokens = tokenizer.encode(text: " " + prompt).filter { $0 < begin }
         }
         let results = try await kit.transcribe(audioArray: samples, decodeOptions: options)
-        return results.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+        let text = results.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
             .joined(separator: " ")
+        let noSpeech = results.flatMap { $0.segments }.map { Double($0.noSpeechProb) }.max() ?? 0
+        return WhisperOutput(text: text, noSpeechProbability: noSpeech)
     }
 }
 
@@ -187,9 +196,11 @@ final class WhisperTranscriber {
         if let rest = segmenter.flush() { segments.append(rest) }
         var transcript = TranscriptAccumulator()
         for segment in segments {
-            let raw = try await runner.transcribe(segment, language: language, prompt: prompt)
+            let output = try await runner.transcribe(segment, language: language, prompt: prompt)
             let voiced = SpeechSegmenter.voicedSeconds(in: segment)
-            if let text = HallucinationFilter.filter(raw, voicedSeconds: voiced, prompt: prompt) {
+            if let text = HallucinationFilter.filter(
+                output.text, voicedSeconds: voiced, noSpeechProbability: output.noSpeechProbability, prompt: prompt)
+            {
                 transcript.apply(text, isFinal: true)
             }
         }
@@ -206,9 +217,11 @@ final class WhisperTranscriber {
             guard let self, self.session == session else { return }
             let voiced = SpeechSegmenter.voicedSeconds(in: segment)
             do {
-                let raw = try await runner.transcribe(segment, language: language, prompt: prompt)
+                let output = try await runner.transcribe(segment, language: language, prompt: prompt)
                 guard self.session == session,
-                    let text = HallucinationFilter.filter(raw, voicedSeconds: voiced, prompt: prompt)
+                    let text = HallucinationFilter.filter(
+                        output.text, voicedSeconds: voiced, noSpeechProbability: output.noSpeechProbability,
+                        prompt: prompt)
                 else { return }
                 self.transcript.apply(text, isFinal: true)
                 self.onFinal?(text)

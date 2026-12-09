@@ -21,6 +21,8 @@ import UtterCore
 enum Main {
     @MainActor
     static func main() async {
+        // Before anything can touch WhisperKit: its Hugging Face fallback must never reach the network.
+        WhisperModels.blockNetworkFallback()
         let arguments = CommandLine.arguments
         let audio = value(after: "--transcribe", in: arguments)
         let text = value(after: "--clean", in: arguments)

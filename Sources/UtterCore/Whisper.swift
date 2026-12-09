@@ -173,21 +173,31 @@ public enum HallucinationFilter {
     ]
 
     /// Seconds of speech below which a short stock phrase is treated as invented.
-    public static let noiseSeconds = 1.0
+    /// Just above the segmenter's 0.2 s gate: a clearly spoken "Thanks." is longer.
+    public static let noiseSeconds = 0.4
+    /// Whisper's own "no speech" probability above which a stock phrase is dropped.
+    public static let noSpeechThreshold = 0.5
 
     /// The text to keep, or nil when it's all invented.
     ///
     /// - Parameters:
     ///   - voicedSeconds: how much speech the audio contained.
+    ///   - noSpeechProbability: Whisper's estimate that the audio had no speech.
     ///   - prompt: the prompt Whisper was given; output that only repeats it is dropped.
-    public static func filter(_ text: String, voicedSeconds: Double, prompt: String?) -> String? {
+    public static func filter(
+        _ text: String, voicedSeconds: Double, noSpeechProbability: Double = 0, prompt: String?
+    ) -> String? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let words = normalizedWords(trimmed)
         guard !words.isEmpty else { return nil }
         let phrase = words.joined(separator: " ")
 
         if alwaysInvented.contains(phrase) { return nil }
-        if voicedSeconds < noiseSeconds, inventedOnNoise.contains(phrase) { return nil }
+        if inventedOnNoise.contains(phrase),
+            voicedSeconds < noiseSeconds || noSpeechProbability >= noSpeechThreshold
+        {
+            return nil
+        }
         if let prompt, echoes(words, prompt: prompt) { return nil }
         return trimmed
     }
